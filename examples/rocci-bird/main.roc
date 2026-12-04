@@ -67,16 +67,15 @@ init_title_screen = |frame_count, plants|
 
 run_title_screen! : TitleScreenState, Framebuffer => Model
 run_title_screen! = |prev, frame| {
-	var $frame = frame
 	state = { ..prev, rocci_idle_anim: update_animation(prev.frame_count, prev.rocci_idle_anim) }
-
-	$frame = draw_text($frame, "Rocci Bird!!!", { x: 32, y: 12 })
-	$frame = draw_text($frame, "Click to start!", { x: 24, y: 72 })
-	$frame = draw_ground($frame, 0)
-	$frame = draw_plants($frame, state.plants)
-
 	shift = idle_shift(state.frame_count, state.rocci_idle_anim)
-	$frame = draw_animation($frame, state.rocci_idle_anim, { x: player_x, y: player_start_y_pixel + shift, flags: Sprite.Flags.default() })
+	drawn = frame
+		|> draw_text("Rocci Bird!!!", { x: 32, y: 12 })
+		|> draw_text("Click to start!", { x: 24, y: 72 })
+		|> draw_ground(0)
+		|> draw_plants(state.plants)
+		|> draw_animation(state.rocci_idle_anim, { x: player_x, y: player_start_y_pixel + shift, flags: Sprite.Flags.default() })
+
 	gamepad = W4.get_gamepad!(Player1)
 	mouse = W4.get_mouse!()
 
@@ -87,7 +86,7 @@ run_title_screen! = |prev, frame| {
 	} else {
 		TitleScreen(state)
 	}
-	{ frame: $frame, screen }
+	{ frame: drawn, screen }
 }
 
 # ===== Main Game =========================================
@@ -150,7 +149,6 @@ jump_speed = -2.2
 
 run_game! : GameState, Framebuffer => Model
 run_game! = |prev, frame| {
-	var $frame = frame
 	gamepad = W4.get_gamepad!(Player1)
 	mouse = W4.get_mouse!()
 
@@ -212,14 +210,16 @@ run_game! = |prev, frame| {
 		W4.tone!(point_tone)
 	}
 
-	$frame = draw_pipes($frame, state.pipes)
-	$frame = draw_ground($frame, state.ground_x)
-	$frame = draw_plants($frame, state.plants)
+	scenery = frame
+		|> draw_pipes(state.pipes)
+		|> draw_ground(state.ground_x)
+		|> draw_plants(state.plants)
 
 	y_pixel = I32.min(F32.to_i32_wrap(state.player.y), 134)
-	collided = player_collided($frame, y_pixel, state.rocci_flap_anim.index)
-	$frame = draw_animation($frame, state.rocci_flap_anim, { x: player_x, y: y_pixel, flags: Sprite.Flags.default() })
-	$frame = draw_score($frame, state.score, { x: 68, y: 4 })
+	collided = player_collided(scenery, y_pixel, state.rocci_flap_anim.index)
+	drawn = scenery
+		|> draw_animation(state.rocci_flap_anim, { x: player_x, y: y_pixel, flags: Sprite.Flags.default() })
+		|> draw_score(state.score, { x: 68, y: 4 })
 
 	screen = if !collided and y < 134 {
 		Game(state)
@@ -228,7 +228,7 @@ run_game! = |prev, frame| {
 
 		init_game_over!(state)
 	}
-	{ frame: $frame, screen }
+	{ frame: drawn, screen }
 }
 
 # ===== Game Over =========================================
@@ -285,7 +285,6 @@ init_game_over! = |prev| {
 
 run_game_over! : GameOverState, Framebuffer => Model
 run_game_over! = |prev, frame| {
-	var $frame = frame
 	y_vel = prev.player.y_vel + gravity
 	rocci_fall_anim = update_animation(prev.frame_count, prev.rocci_fall_anim)
 	high_score_anim = update_animation(prev.frame_count, prev.high_score_anim)
@@ -296,28 +295,30 @@ run_game_over! = |prev, frame| {
 		high_score_anim,
 		player: { y: (prev.player.y + y_vel).min(134), y_vel },
 	}
-	$frame = draw_pipes($frame, state.pipes)
-	$frame = draw_ground($frame, state.ground_x)
-	$frame = draw_plants($frame, state.plants)
 
 	y_pixel = F32.to_i32_wrap(state.player.y)
-	$frame = draw_animation($frame, state.rocci_fall_anim, { x: player_x, y: y_pixel, flags: Sprite.Flags.default() })
-	$frame = draw_panel($frame, { x: 16, y: 52, width: 136, height: 32 })
-	$frame = draw_text($frame, "Game Over!", { x: 44, y: 56 })
-	$frame = draw_text($frame, "Right to restart", { x: 20, y: 72 })
-	$frame = draw_text($frame, "Art by Luke DeVault", { x: 4, y: 151 })
-	$frame = draw_panel($frame, { x: 66, y: 2, width: 28, height: 12 })
-	$frame = draw_score($frame, state.score, { x: 68, y: 4 })
+	game_over_frame = frame
+		|> draw_pipes(state.pipes)
+		|> draw_ground(state.ground_x)
+		|> draw_plants(state.plants)
+		|> draw_animation(state.rocci_fall_anim, { x: player_x, y: y_pixel, flags: Sprite.Flags.default() })
+		|> draw_panel({ x: 16, y: 52, width: 136, height: 32 })
+		|> draw_text("Game Over!", { x: 44, y: 56 })
+		|> draw_text("Right to restart", { x: 20, y: 72 })
+		|> draw_text("Art by Luke DeVault", { x: 4, y: 151 })
+		|> draw_panel({ x: 66, y: 2, width: 28, height: 12 })
+		|> draw_score(state.score, { x: 68, y: 4 })
 
-	$frame = if state.new_high_score {
-		draw_animation($frame, state.high_score_anim, { x: 64, y: 0, flags: Sprite.Flags.default() })
+	with_banner = if state.new_high_score {
+		draw_animation(game_over_frame, state.high_score_anim, { x: 64, y: 0, flags: Sprite.Flags.default() })
 	} else {
-		$frame
+		game_over_frame
 	}
 
-	$frame = draw_panel($frame, { x: 54, y: 18, width: 52, height: 12 })
-	$frame = draw_text($frame, "HS:", { x: 57, y: 20 })
-	$frame = draw_score($frame, state.high_score, { x: 80, y: 20 })
+	drawn = with_banner
+		|> draw_panel({ x: 54, y: 18, width: 52, height: 12 })
+		|> draw_text("HS:", { x: 57, y: 20 })
+		|> draw_score(state.high_score, { x: 80, y: 20 })
 
 	gamepad = W4.get_gamepad!(Player1)
 	mouse = W4.get_mouse!()
@@ -327,7 +328,7 @@ run_game_over! = |prev, frame| {
 	} else {
 		GameOver(state)
 	}
-	{ frame: $frame, screen }
+	{ frame: drawn, screen }
 }
 
 # ===== Player ============================================
