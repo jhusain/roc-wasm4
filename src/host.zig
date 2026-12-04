@@ -304,6 +304,34 @@ export fn host_oval(arg0: i32, arg1: i32, arg2: u32, arg3: u32) callconv(.c) voi
     w4.oval(arg0, arg1, arg2, arg3);
 }
 
+// The web runtime advertises the extension in WASM-4's reserved memory.
+const FRAME_PRESENT_CAPABILITY: *const u32 = @ptrFromInt(0x24);
+const FRAME_PRESENT_OFFSET: *u32 = @ptrFromInt(0x28);
+const FRAME_PRESENT_V1: u32 = 0x31424652;
+var presented_frame: ?abi.RocListWith(u8, false) = null;
+
+fn releasePresentedFrame() void {
+    if (presented_frame) |frame| {
+        FRAME_PRESENT_OFFSET.* = 0;
+        frame.decref(&roc_host);
+        presented_frame = null;
+    }
+}
+
+export fn host_present_frame(frame: abi.RocListWith(u8, false)) callconv(.c) void {
+    if (frame.length != w4.FRAMEBUFFER.len) @trap();
+    const pixels = frame.elements_ptr orelse @trap();
+    if (FRAME_PRESENT_CAPABILITY.* == FRAME_PRESENT_V1) {
+        releasePresentedFrame();
+        // Keep the owned argument alive until the next cartridge update.
+        presented_frame = frame;
+        FRAME_PRESENT_OFFSET.* = @intFromPtr(pixels);
+    } else {
+        @memcpy(w4.FRAMEBUFFER, pixels[0..frame.length]);
+        frame.decref(&roc_host);
+    }
+}
+
 export fn host_rand() callconv(.c) i32 {
     return @bitCast(nextRandomU32());
 }
@@ -412,6 +440,7 @@ export fn update() void {
         @trap();
     }
 
+    releasePresentedFrame();
     boxed_model = abi.update_for_host(boxed_model);
 
     checkStackCanary();

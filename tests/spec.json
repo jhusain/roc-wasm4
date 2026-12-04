@@ -29,7 +29,7 @@
           "stderr": "",
           "stderr_match": "ignore",
           "stdin": "",
-          "stdout": "{\"frames\":60,\"framebuffer_sha256\":[\"7f1a14cb2598a11e6fc6204a60ea17bbe1490e1d252b5a67bd6771851d2e16a8\",\"3dc809028d6bc8ce70d56795e15d4e2a02141aa045f1ea94c5dd6a5d96d2ca74\",\"d576e14ae4905b5a718ccf4fb1444e05358cb8b57f9a71ae40acd0113859244a\"],\"palette\":[15132352,11834551,4342638,2490687],\"trace\":[],\"imports\":{\"diskr\":2,\"textUtf8\":81,\"blitSub\":1089,\"diskw\":1,\"tone\":1}}\n"
+          "stdout": "{\"frames\":60,\"framebuffer_sha256\":[\"7f1a14cb2598a11e6fc6204a60ea17bbe1490e1d252b5a67bd6771851d2e16a8\",\"3dc809028d6bc8ce70d56795e15d4e2a02141aa045f1ea94c5dd6a5d96d2ca74\",\"d576e14ae4905b5a718ccf4fb1444e05358cb8b57f9a71ae40acd0113859244a\"],\"palette\":[15132352,11834551,4342638,2490687],\"trace\":[],\"imports\":{\"diskr\":2,\"diskw\":1,\"tone\":1}}\n"
         }
       ],
       "path": "examples/rocci-bird/main.roc",

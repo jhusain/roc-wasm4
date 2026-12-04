@@ -2,10 +2,13 @@ app [main] {
 	w4: platform "../../platform/main.roc",
 }
 
+import w4.Framebuffer
 import w4.W4
 import w4.Sprite
 
-Model : [
+Model : { frame : Framebuffer, screen : Screen }
+
+Screen : [
 	TitleScreen(TitleScreenState),
 	Game(GameState),
 	GameOver(GameOverState),
@@ -23,22 +26,25 @@ init! = || {
 		color4: 0x26013f,
 	}
 	W4.set_palette!(palette)
-	W4.clear_frame_buffer_each_update!()
 
 	frame_count = load_rand_from_disk!()
 	W4.seed_rand!(frame_count)
 	plants = starting_plants!()
 
-	init_title_screen(frame_count, plants)
+	{ frame: Framebuffer.new(), screen: init_title_screen(frame_count, plants) }
 }
 
 update! : Model => Model
-update! = |model|
-	match model {
-		TitleScreen(prev) => run_title_screen!(update_frame_count(prev))
-		Game(prev) => run_game!(update_frame_count(prev))
-		GameOver(prev) => run_game_over!(update_frame_count(prev))
+update! = |{ frame, screen }| {
+	cleared = Framebuffer.clear(frame)
+	next = match screen {
+		TitleScreen(prev) => run_title_screen!(update_frame_count(prev), cleared)
+		Game(prev) => run_game!(update_frame_count(prev), cleared)
+		GameOver(prev) => run_game_over!(update_frame_count(prev), cleared)
 	}
+	Framebuffer.present!(next.frame)
+	next
+}
 
 update_frame_count = |prev|
 	{ ..prev, frame_count: prev.frame_count + 1 }
@@ -51,7 +57,7 @@ TitleScreenState : {
 	rocci_idle_anim : Animation,
 }
 
-init_title_screen : U64, List(Plant) -> Model
+init_title_screen : U64, List(Plant) -> Screen
 init_title_screen = |frame_count, plants|
 	TitleScreen({
 		frame_count,
@@ -59,28 +65,29 @@ init_title_screen = |frame_count, plants|
 		rocci_idle_anim: create_rocci_idle_anim(frame_count),
 	})
 
-run_title_screen! : TitleScreenState => Model
-run_title_screen! = |prev| {
+run_title_screen! : TitleScreenState, Framebuffer => Model
+run_title_screen! = |prev, frame| {
+	var $frame = frame
 	state = { ..prev, rocci_idle_anim: update_animation(prev.frame_count, prev.rocci_idle_anim) }
 
-	set_text_colors!()
-	W4.text!("Rocci Bird!!!", { x: 32, y: 12 })
-	W4.text!("Click to start!", { x: 24, y: 72 })
-	draw_ground!(0)
-	draw_plants!(state.plants)
+	$frame = draw_text($frame, "Rocci Bird!!!", { x: 32, y: 12 })
+	$frame = draw_text($frame, "Click to start!", { x: 24, y: 72 })
+	$frame = draw_ground($frame, 0)
+	$frame = draw_plants($frame, state.plants)
 
 	shift = idle_shift(state.frame_count, state.rocci_idle_anim)
-	draw_animation!(state.rocci_idle_anim, { x: player_x, y: player_start_y_pixel + shift, flags: Sprite.Flags.default() })
+	$frame = draw_animation($frame, state.rocci_idle_anim, { x: player_x, y: player_start_y_pixel + shift, flags: Sprite.Flags.default() })
 	gamepad = W4.get_gamepad!(Player1)
 	mouse = W4.get_mouse!()
 
 	start = gamepad.button1 or gamepad.up or mouse.left
 
-	if start {
+	screen = if start {
 		init_game!(state)
 	} else {
 		TitleScreen(state)
 	}
+	{ frame: $frame, screen }
 }
 
 # ===== Main Game =========================================
@@ -102,7 +109,7 @@ GameState : {
 	ground_x : I32,
 }
 
-init_game! : TitleScreenState => Model
+init_game! : TitleScreenState => Screen
 init_game! = |state| {
 	frame_count = state.frame_count
 	plants = state.plants
@@ -141,8 +148,9 @@ gravity = 0.12
 jump_speed : F32
 jump_speed = -2.2
 
-run_game! : GameState => Model
-run_game! = |prev| {
+run_game! : GameState, Framebuffer => Model
+run_game! = |prev, frame| {
+	var $frame = frame
 	gamepad = W4.get_gamepad!(Player1)
 	mouse = W4.get_mouse!()
 
@@ -204,22 +212,23 @@ run_game! = |prev| {
 		W4.tone!(point_tone)
 	}
 
-	draw_pipes!(state.pipes)
-	draw_ground!(state.ground_x)
-	draw_plants!(state.plants)
+	$frame = draw_pipes($frame, state.pipes)
+	$frame = draw_ground($frame, state.ground_x)
+	$frame = draw_plants($frame, state.plants)
 
 	y_pixel = I32.min(F32.to_i32_wrap(state.player.y), 134)
-	collided = player_collided!(y_pixel, state.rocci_flap_anim.index)
-	draw_animation!(state.rocci_flap_anim, { x: player_x, y: y_pixel, flags: Sprite.Flags.default() })
-	draw_score!(state.score, { x: 68, y: 4 })
+	collided = player_collided($frame, y_pixel, state.rocci_flap_anim.index)
+	$frame = draw_animation($frame, state.rocci_flap_anim, { x: player_x, y: y_pixel, flags: Sprite.Flags.default() })
+	$frame = draw_score($frame, state.score, { x: 68, y: 4 })
 
-	if !collided and y < 134 {
+	screen = if !collided and y < 134 {
 		Game(state)
 	} else {
 		W4.tone!(death_tone)
 
 		init_game_over!(state)
 	}
+	{ frame: $frame, screen }
 }
 
 # ===== Game Over =========================================
@@ -240,7 +249,7 @@ GameOverState : {
 	ground_x : I32,
 }
 
-init_game_over! : GameState => Model
+init_game_over! : GameState => Screen
 init_game_over! = |prev| {
 	frame_count = prev.frame_count
 	max_score = prev.max_score
@@ -274,8 +283,9 @@ init_game_over! = |prev| {
 	})
 }
 
-run_game_over! : GameOverState => Model
-run_game_over! = |prev| {
+run_game_over! : GameOverState, Framebuffer => Model
+run_game_over! = |prev, frame| {
+	var $frame = frame
 	y_vel = prev.player.y_vel + gravity
 	rocci_fall_anim = update_animation(prev.frame_count, prev.rocci_fall_anim)
 	high_score_anim = update_animation(prev.frame_count, prev.high_score_anim)
@@ -286,40 +296,38 @@ run_game_over! = |prev| {
 		high_score_anim,
 		player: { y: (prev.player.y + y_vel).min(134), y_vel },
 	}
-	draw_pipes!(state.pipes)
-	draw_ground!(state.ground_x)
-	draw_plants!(state.plants)
+	$frame = draw_pipes($frame, state.pipes)
+	$frame = draw_ground($frame, state.ground_x)
+	$frame = draw_plants($frame, state.plants)
 
 	y_pixel = F32.to_i32_wrap(state.player.y)
-	draw_animation!(state.rocci_fall_anim, { x: player_x, y: y_pixel, flags: Sprite.Flags.default() })
-	W4.set_shape_colors!({ border: Color4, fill: Color1 })
-	W4.rect!({ x: 16, y: 52, width: 136, height: 32 })
-	set_text_colors!()
-	W4.text!("Game Over!", { x: 44, y: 56 })
-	W4.text!("Right to restart", { x: 20, y: 72 })
-	W4.text!("Art by Luke DeVault", { x: 4, y: 151 })
-	W4.set_shape_colors!({ border: Color4, fill: Color1 })
-	W4.rect!({ x: 66, y: 2, width: 28, height: 12 })
-	draw_score!(state.score, { x: 68, y: 4 })
+	$frame = draw_animation($frame, state.rocci_fall_anim, { x: player_x, y: y_pixel, flags: Sprite.Flags.default() })
+	$frame = draw_panel($frame, { x: 16, y: 52, width: 136, height: 32 })
+	$frame = draw_text($frame, "Game Over!", { x: 44, y: 56 })
+	$frame = draw_text($frame, "Right to restart", { x: 20, y: 72 })
+	$frame = draw_text($frame, "Art by Luke DeVault", { x: 4, y: 151 })
+	$frame = draw_panel($frame, { x: 66, y: 2, width: 28, height: 12 })
+	$frame = draw_score($frame, state.score, { x: 68, y: 4 })
 
-	if state.new_high_score {
-		draw_animation!(state.high_score_anim, { x: 64, y: 0, flags: Sprite.Flags.default() })
+	$frame = if state.new_high_score {
+		draw_animation($frame, state.high_score_anim, { x: 64, y: 0, flags: Sprite.Flags.default() })
+	} else {
+		$frame
 	}
 
-	W4.set_shape_colors!({ border: Color4, fill: Color1 })
-	W4.rect!({ x: 54, y: 18, width: 52, height: 12 })
-	set_text_colors!()
-	W4.text!("HS:", { x: 57, y: 20 })
-	draw_score!(state.high_score, { x: 80, y: 20 })
+	$frame = draw_panel($frame, { x: 54, y: 18, width: 52, height: 12 })
+	$frame = draw_text($frame, "HS:", { x: 57, y: 20 })
+	$frame = draw_score($frame, state.high_score, { x: 80, y: 20 })
 
 	gamepad = W4.get_gamepad!(Player1)
 	mouse = W4.get_mouse!()
-	if mouse.right or gamepad.button2 or gamepad.right {
+	screen = if mouse.right or gamepad.button2 or gamepad.right {
 		plants = starting_plants!()
 		init_title_screen(state.frame_count, plants)
 	} else {
 		GameOver(state)
 	}
+	{ frame: $frame, screen }
 }
 
 # ===== Player ============================================
@@ -333,16 +341,16 @@ player_start_y_pixel = 40
 player_x : I32
 player_x = 70
 
-player_collided! : I32, U64 => Bool
-player_collided! = |player_y, anim_index|
+player_collided : Framebuffer, I32, U64 -> Bool
+player_collided = |frame, player_y, anim_index|
 	if player_y >= -1 {
-		on_screen_collided!(player_y, anim_index)
+		on_screen_collided(frame, player_y, anim_index)
 	} else {
-		off_screen_collided!()
+		Framebuffer.pixel(frame, player_x + 13, 0) != 0
 	}
 
-on_screen_collided! : I32, U64 => Bool
-on_screen_collided! = |player_y, anim_index| {
+on_screen_collided : Framebuffer, I32, U64 -> Bool
+on_screen_collided = |frame, player_y, anim_index| {
 	# This is written in a kinda silly but simple way.
 	# It checks to ensure a few points in the sprite are all background colored.
 	# This must be run before drawing the player.
@@ -367,10 +375,7 @@ on_screen_collided! = |player_y, anim_index| {
 		}
 
 	for { x, y } in collision_points {
-		if W4.get_pixel!({
-			x: I32.to_u8_wrap(player_x + x),
-			y: I32.to_u8_wrap(player_y + y),
-		}) != Color1 {
+		if Framebuffer.pixel(frame, player_x + x, player_y + y) != 0 {
 			return True
 		}
 	}
@@ -378,27 +383,21 @@ on_screen_collided! = |player_y, anim_index| {
 	False
 }
 
-off_screen_collided! : () => Bool
-off_screen_collided! = ||
-	W4.get_pixel!({
-		x: I32.to_u8_wrap(player_x + 13),
-		y: I32.to_u8_wrap(0),
-	}) != Color1
-
 # ===== Pipes =============================================
 
 Pipe : { x : I32, gap_start : I32 }
 
 gap_height = 40
 
-draw_pipes! = |pipes|
-	pipes.for_each!(
-		|{ x, gap_start }| {
-			set_sprite_colors!()
-			Sprite.blit!(pipe_sprite, { x, y: gap_start - W4.screen_height(), flags: Sprite.Flags.default().flip_y() })
-			Sprite.blit!(pipe_sprite, { x, y: gap_start + gap_height, flags: Sprite.Flags.default() })
-		},
-	)
+draw_pipes : Framebuffer, List(Pipe) -> Framebuffer
+draw_pipes = |frame, pipes| {
+	var $frame = frame
+	for { x, gap_start } in pipes {
+		$frame = Sprite.blit_to(pipe_sprite, $frame, { x, y: gap_start - W4.screen_height(), flags: Sprite.Flags.default().flip_y(), colors: sprite_colors })
+		$frame = Sprite.blit_to(pipe_sprite, $frame, { x, y: gap_start + gap_height, flags: Sprite.Flags.default(), colors: sprite_colors })
+	}
+	$frame
+}
 
 update_pipes : List(Pipe) -> List(Pipe)
 update_pipes = |pipes| {
@@ -464,15 +463,15 @@ maybe_generate_plant! = |last_generated, frame_count|
 		Err(NoPlant)
 	}
 
-draw_plants! : List(Plant) => {}
-draw_plants! = |plants|
-	plants.for_each!(
-		|{ x, type }| {
-			sprite = Sprite.sub_or_crash(plant_sprite_sheet, { src_x: type * 12, src_y: 0, width: 12, height: 12 })
-			set_sprite_colors!()
-			Sprite.blit!(sprite, { x, y: plant_y, flags: Sprite.Flags.default() })
-		},
-	)
+draw_plants : Framebuffer, List(Plant) -> Framebuffer
+draw_plants = |frame, plants| {
+	var $frame = frame
+	for { x, type } in plants {
+		sprite = Sprite.sub_or_crash(plant_sprite_sheet, { src_x: type * 12, src_y: 0, width: 12, height: 12 })
+		$frame = Sprite.blit_to(sprite, $frame, { x, y: plant_y, flags: Sprite.Flags.default(), colors: sprite_colors })
+	}
+	$frame
+}
 
 # ===== Sounds ============================================
 
@@ -517,9 +516,8 @@ death_tone = {
 
 # ===== Drawing and Color =================================
 
-draw_score! : U8, { x : I32, y : I32 } => {}
-draw_score! = |score, { x: base_x, y }| {
-	set_text_colors!()
+draw_score : Framebuffer, U8, { x : I32, y : I32 } -> Framebuffer
+draw_score = |frame, score, { x: base_x, y }| {
 	x =
 		if score < 10 {
 			base_x + 8
@@ -528,27 +526,58 @@ draw_score! = |score, { x: base_x, y }| {
 		} else {
 			base_x
 		}
-	W4.text!(U8.to_str(score), { x, y })
+	draw_text(frame, U8.to_str(score), { x, y })
 }
 
-draw_ground! : I32 => {}
-draw_ground! = |x| {
-	set_ground_colors!()
-	Sprite.blit!(ground_sprite, { x, y: W4.screen_height() - 13, flags: Sprite.Flags.default() })
-	Sprite.blit!(ground_sprite, { x: x + W4.screen_width(), y: W4.screen_height() - 13, flags: Sprite.Flags.default() })
+draw_ground : Framebuffer, I32 -> Framebuffer
+draw_ground = |frame, x| {
+	y = W4.screen_height() - 13
+	first = Sprite.blit_to(ground_sprite, frame, { x, y, flags: Sprite.Flags.default(), colors: ground_colors })
+	Sprite.blit_to(ground_sprite, first, { x: x + W4.screen_width(), y, flags: Sprite.Flags.default(), colors: ground_colors })
 }
 
-set_text_colors! : () => {}
-set_text_colors! = ||
-	W4.set_text_colors!({ fg: Color4, bg: None })
+sprite_colors : List(U8)
+sprite_colors = [0, 2, 3, 4]
 
-set_sprite_colors! : () => {}
-set_sprite_colors! = ||
-	W4.set_draw_colors!({ primary: None, secondary: Color2, tertiary: Color3, quaternary: Color4 })
+ground_colors : List(U8)
+ground_colors = [1, 2, 3, 4]
 
-set_ground_colors! : () => {}
-set_ground_colors! = ||
-	W4.set_draw_colors!({ primary: Color1, secondary: Color2, tertiary: Color3, quaternary: Color4 })
+draw_text : Framebuffer, Str, { x : I32, y : I32 } -> Framebuffer
+draw_text = |frame, text, { x, y }| {
+	var $frame = frame
+	var $column = x
+	for byte in text.to_utf8() {
+		glyph = Sprite.sub_or_crash(font, { src_x: 0, src_y: (U8.to_u32(byte) - 32) * 8, width: 8, height: 8 })
+		$frame = Sprite.blit_to(glyph, $frame, { x: $column, y, flags: Sprite.Flags.default(), colors: [4, 0] })
+		$column = $column + 8
+	}
+	$frame
+}
+
+draw_panel : Framebuffer, { x : I32, y : I32, width : I32, height : I32 } -> Framebuffer
+draw_panel = |frame, { x, y, width, height }| {
+	var $frame = frame
+	var $row = 0
+	while $row < height {
+		var $column = 0
+		while $column < width {
+			border = $row == 0 or $row == height - 1 or $column == 0 or $column == width - 1
+			$frame = Framebuffer.set_pixel(
+				$frame,
+				x + $column,
+				y + $row,
+				if border {
+					3
+				} else {
+					0
+				},
+			)
+			$column = $column + 1
+		}
+		$row = $row + 1
+	}
+	$frame
+}
 
 # ===== Saving and Loading ================================
 
@@ -625,13 +654,10 @@ update_animation = |frame_count, anim| {
 	}
 }
 
-draw_animation! : Animation, { x : I32, y : I32, flags : Sprite.Flags } => {}
-draw_animation! = |anim, { x, y, flags }|
+draw_animation : Framebuffer, Animation, { x : I32, y : I32, flags : Sprite.Flags } -> Framebuffer
+draw_animation = |frame, anim, { x, y, flags }|
 	match anim.cells.get(anim.index) {
-		Ok(cell) => {
-			set_sprite_colors!()
-			Sprite.blit!(cell.sprite, { x, y, flags })
-		}
+		Ok(cell) => Sprite.blit_to(cell.sprite, frame, { x, y, flags, colors: sprite_colors })
 		Err(_) => {
 			crash "animation cell out of bounds at index: ${U64.to_str(anim.index)}"
 		}
@@ -764,3 +790,7 @@ high_score_sprite_sheet = Sprite.new({
 	width: 128,
 	height: 16,
 })
+
+# WASM-4 ASCII glyphs, from runtimes/web/src/constants.ts (see licenses/wasm4-ISC.txt).
+font : Sprite
+font = Sprite.new({ data: [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xc7, 0xc7, 0xc7, 0xcf, 0xcf, 0xff, 0xcf, 0xff, 0x93, 0x93, 0x93, 0xff, 0xff, 0xff, 0xff, 0xff, 0x93, 0x01, 0x93, 0x93, 0x93, 0x01, 0x93, 0xff, 0xef, 0x83, 0x2f, 0x83, 0xe9, 0x03, 0xef, 0xff, 0x9d, 0x5b, 0x37, 0xef, 0xd9, 0xb5, 0x73, 0xff, 0x8f, 0x27, 0x27, 0x8f, 0x25, 0x33, 0x81, 0xff, 0xcf, 0xcf, 0xcf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xf3, 0xe7, 0xcf, 0xcf, 0xcf, 0xe7, 0xf3, 0xff, 0x9f, 0xcf, 0xe7, 0xe7, 0xe7, 0xcf, 0x9f, 0xff, 0xff, 0x93, 0xc7, 0x01, 0xc7, 0x93, 0xff, 0xff, 0xff, 0xe7, 0xe7, 0x81, 0xe7, 0xe7, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xcf, 0xcf, 0x9f, 0xff, 0xff, 0xff, 0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xcf, 0xcf, 0xff, 0xfd, 0xfb, 0xf7, 0xef, 0xdf, 0xbf, 0x7f, 0xff, 0xc7, 0xb3, 0x39, 0x39, 0x39, 0x9b, 0xc7, 0xff, 0xe7, 0xc7, 0xe7, 0xe7, 0xe7, 0xe7, 0x81, 0xff, 0x83, 0x39, 0xf1, 0xc3, 0x87, 0x1f, 0x01, 0xff, 0x81, 0xf3, 0xe7, 0xc3, 0xf9, 0x39, 0x83, 0xff, 0xe3, 0xc3, 0x93, 0x33, 0x01, 0xf3, 0xf3, 0xff, 0x03, 0x3f, 0x03, 0xf9, 0xf9, 0x39, 0x83, 0xff, 0xc3, 0x9f, 0x3f, 0x03, 0x39, 0x39, 0x83, 0xff, 0x01, 0x39, 0xf3, 0xe7, 0xcf, 0xcf, 0xcf, 0xff, 0x87, 0x3b, 0x1b, 0x87, 0x61, 0x79, 0x83, 0xff, 0x83, 0x39, 0x39, 0x81, 0xf9, 0xf3, 0x87, 0xff, 0xff, 0xcf, 0xcf, 0xff, 0xcf, 0xcf, 0xff, 0xff, 0xff, 0xcf, 0xcf, 0xff, 0xcf, 0xcf, 0x9f, 0xff, 0xf3, 0xe7, 0xcf, 0x9f, 0xcf, 0xe7, 0xf3, 0xff, 0xff, 0xff, 0x01, 0xff, 0x01, 0xff, 0xff, 0xff, 0x9f, 0xcf, 0xe7, 0xf3, 0xe7, 0xcf, 0x9f, 0xff, 0x83, 0x01, 0x39, 0xf3, 0xc7, 0xff, 0xc7, 0xff, 0x83, 0x7d, 0x45, 0x55, 0x41, 0x7f, 0x83, 0xff, 0xc7, 0x93, 0x39, 0x39, 0x01, 0x39, 0x39, 0xff, 0x03, 0x39, 0x39, 0x03, 0x39, 0x39, 0x03, 0xff, 0xc3, 0x99, 0x3f, 0x3f, 0x3f, 0x99, 0xc3, 0xff, 0x07, 0x33, 0x39, 0x39, 0x39, 0x33, 0x07, 0xff, 0x01, 0x3f, 0x3f, 0x03, 0x3f, 0x3f, 0x01, 0xff, 0x01, 0x3f, 0x3f, 0x03, 0x3f, 0x3f, 0x3f, 0xff, 0xc1, 0x9f, 0x3f, 0x31, 0x39, 0x99, 0xc1, 0xff, 0x39, 0x39, 0x39, 0x01, 0x39, 0x39, 0x39, 0xff, 0x81, 0xe7, 0xe7, 0xe7, 0xe7, 0xe7, 0x81, 0xff, 0xf9, 0xf9, 0xf9, 0xf9, 0xf9, 0x39, 0x83, 0xff, 0x39, 0x33, 0x27, 0x0f, 0x07, 0x23, 0x31, 0xff, 0x9f, 0x9f, 0x9f, 0x9f, 0x9f, 0x9f, 0x81, 0xff, 0x39, 0x11, 0x01, 0x01, 0x29, 0x39, 0x39, 0xff, 0x39, 0x19, 0x09, 0x01, 0x21, 0x31, 0x39, 0xff, 0x83, 0x39, 0x39, 0x39, 0x39, 0x39, 0x83, 0xff, 0x03, 0x39, 0x39, 0x39, 0x03, 0x3f, 0x3f, 0xff, 0x83, 0x39, 0x39, 0x39, 0x21, 0x33, 0x85, 0xff, 0x03, 0x39, 0x39, 0x31, 0x07, 0x23, 0x31, 0xff, 0x87, 0x33, 0x3f, 0x83, 0xf9, 0x39, 0x83, 0xff, 0x81, 0xe7, 0xe7, 0xe7, 0xe7, 0xe7, 0xe7, 0xff, 0x39, 0x39, 0x39, 0x39, 0x39, 0x39, 0x83, 0xff, 0x39, 0x39, 0x39, 0x11, 0x83, 0xc7, 0xef, 0xff, 0x39, 0x39, 0x29, 0x01, 0x01, 0x11, 0x39, 0xff, 0x39, 0x11, 0x83, 0xc7, 0x83, 0x11, 0x39, 0xff, 0x99, 0x99, 0x99, 0xc3, 0xe7, 0xe7, 0xe7, 0xff, 0x01, 0xf1, 0xe3, 0xc7, 0x8f, 0x1f, 0x01, 0xff, 0xc3, 0xcf, 0xcf, 0xcf, 0xcf, 0xcf, 0xc3, 0xff, 0x7f, 0xbf, 0xdf, 0xef, 0xf7, 0xfb, 0xfd, 0xff, 0x87, 0xe7, 0xe7, 0xe7, 0xe7, 0xe7, 0x87, 0xff, 0xc7, 0x93, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0xef, 0xf7, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0xf9, 0x81, 0x39, 0x81, 0xff, 0x3f, 0x3f, 0x03, 0x39, 0x39, 0x39, 0x83, 0xff, 0xff, 0xff, 0x81, 0x3f, 0x3f, 0x3f, 0x81, 0xff, 0xf9, 0xf9, 0x81, 0x39, 0x39, 0x39, 0x81, 0xff, 0xff, 0xff, 0x83, 0x39, 0x01, 0x3f, 0x83, 0xff, 0xf1, 0xe7, 0x81, 0xe7, 0xe7, 0xe7, 0xe7, 0xff, 0xff, 0xff, 0x81, 0x39, 0x39, 0x81, 0xf9, 0x83, 0x3f, 0x3f, 0x03, 0x39, 0x39, 0x39, 0x39, 0xff, 0xe7, 0xff, 0xc7, 0xe7, 0xe7, 0xe7, 0x81, 0xff, 0xf3, 0xff, 0xe3, 0xf3, 0xf3, 0xf3, 0xf3, 0x87, 0x3f, 0x3f, 0x31, 0x03, 0x07, 0x23, 0x31, 0xff, 0xc7, 0xe7, 0xe7, 0xe7, 0xe7, 0xe7, 0x81, 0xff, 0xff, 0xff, 0x03, 0x49, 0x49, 0x49, 0x49, 0xff, 0xff, 0xff, 0x03, 0x39, 0x39, 0x39, 0x39, 0xff, 0xff, 0xff, 0x83, 0x39, 0x39, 0x39, 0x83, 0xff, 0xff, 0xff, 0x03, 0x39, 0x39, 0x03, 0x3f, 0x3f, 0xff, 0xff, 0x81, 0x39, 0x39, 0x81, 0xf9, 0xf9, 0xff, 0xff, 0x91, 0x8f, 0x9f, 0x9f, 0x9f, 0xff, 0xff, 0xff, 0x83, 0x3f, 0x83, 0xf9, 0x03, 0xff, 0xe7, 0xe7, 0x81, 0xe7, 0xe7, 0xe7, 0xe7, 0xff, 0xff, 0xff, 0x39, 0x39, 0x39, 0x39, 0x81, 0xff, 0xff, 0xff, 0x99, 0x99, 0x99, 0xc3, 0xe7, 0xff, 0xff, 0xff, 0x49, 0x49, 0x49, 0x49, 0x81, 0xff, 0xff, 0xff, 0x39, 0x01, 0xc7, 0x01, 0x39, 0xff, 0xff, 0xff, 0x39, 0x39, 0x39, 0x81, 0xf9, 0x83, 0xff, 0xff, 0x01, 0xe3, 0xc7, 0x8f, 0x01, 0xff, 0xf3, 0xe7, 0xe7, 0xcf, 0xe7, 0xe7, 0xf3, 0xff, 0xe7, 0xe7, 0xe7, 0xe7, 0xe7, 0xe7, 0xe7, 0xff, 0x9f, 0xcf, 0xcf, 0xe7, 0xcf, 0xcf, 0x9f, 0xff, 0xff, 0xff, 0x8f, 0x45, 0xe3, 0xff, 0xff, 0xff], bpp: BPP1, width: 8, height: 760 })

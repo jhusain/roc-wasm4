@@ -5,6 +5,7 @@
 ## pixel data.
 ##
 ## [Refer to the WASM-4 docs for more information](https://wasm4.org/docs/guides/sprites)
+import Framebuffer
 import Host
 
 ## Represents a [sprite](https://en.wikipedia.org/wiki/Sprite_(computer_graphics))
@@ -79,6 +80,86 @@ Sprite := {
 
 		Host.blit_sub!(sprite.data, x, y, width, height, src_x, src_y, sprite.stride, combined)
 	}
+
+	## Draw into a Roc-owned framebuffer using the given WASM-4 draw colors.
+	blit_to : Sprite, Framebuffer, { x : I32, y : I32, flags : Flags, colors : List(U8) } -> Framebuffer
+	blit_to = |sprite, frame, { x, y, flags, colors }| {
+		{ src_x, src_y, width, height } = sprite.region
+		bits = Flags.to_u32(flags)
+		rotate = bits.bitwise_and(8) != 0
+		flip_x = (bits.bitwise_and(2) != 0) != rotate
+		flip_y = bits.bitwise_and(4) != 0
+		{ start_x, end_x, start_y, end_y } = if rotate {
+			{ start_x: I32.max(0, -y), end_x: I32.min(U32.to_i32_wrap(width), Framebuffer.height - y), start_y: I32.max(0, -x), end_y: I32.min(U32.to_i32_wrap(height), Framebuffer.width - x) }
+		} else {
+			{ start_x: I32.max(0, -x), end_x: I32.min(U32.to_i32_wrap(width), Framebuffer.width - x), start_y: I32.max(0, -y), end_y: I32.min(U32.to_i32_wrap(height), Framebuffer.height - y) }
+		}
+		var $frame = frame
+		var $row = start_y
+		while $row < end_y {
+			source_y = src_y + (
+				if flip_y {
+					height - 1 - I32.to_u32_wrap($row)
+				} else {
+					I32.to_u32_wrap($row)
+				}
+			)
+			var $col = start_x
+			while $col < end_x {
+				source_x = src_x + (
+					if flip_x {
+						width - 1 - I32.to_u32_wrap($col)
+					} else {
+						I32.to_u32_wrap($col)
+					}
+				)
+				index = source_y * sprite.stride + source_x
+				code = match sprite.bpp {
+					BPP1 => sprite_code(sprite.data, index, 8, 1)
+					BPP2 => sprite_code(sprite.data, index, 4, 2)
+				}
+				color = read_byte(colors, U8.to_u64(code))
+				if color != 0 {
+					dx = x + (
+						if rotate {
+							$row
+						} else {
+							$col
+						}
+					)
+					dy = y + (
+						if rotate {
+							$col
+						} else {
+							$row
+						}
+					)
+					$frame = Framebuffer.set_pixel($frame, dx, dy, color - 1)
+				}
+				$col = $col + 1
+			}
+			$row = $row + 1
+		}
+		$frame
+	}
+
+	sprite_code = |bytes, index, pixels_per_byte, bit_depth| {
+		byte = read_byte(bytes, U32.to_u64(index // pixels_per_byte))
+		shift = U32.to_u8_wrap((pixels_per_byte - 1 - index % pixels_per_byte) * bit_depth)
+		byte.shr_zf_wrap(shift).bitwise_and(
+			if bit_depth == 1 {
+				1
+			} else {
+				3
+			},
+		)
+	}
+
+	read_byte = |bytes, index|
+		match bytes.get(index) {
+			Ok(byte) => byte
+			Err(_) => crash "sprite index out of bounds"
+		}
 
 	## Creates a [Sprite] referencing a subregion of the current [Sprite].
 	## This will return an error if the subregion does not fit in the current [Sprite].

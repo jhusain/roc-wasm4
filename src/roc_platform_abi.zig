@@ -788,6 +788,13 @@ pub const HostOvalArgs = extern struct {
     arg3: u32,
 };
 
+/// Arguments for Host.present_frame!
+/// Roc signature: List(U8) => {}
+/// Refcounted fields are owned by the hosted function.
+pub const HostPresent_frameArgs = extern struct {
+    arg0: RocListWith(u8, false),
+};
+
 /// Arguments for Host.rand_range_less_than!
 /// Roc signature: I32, I32 => I32
 /// Refcounted fields are owned by the hosted function.
@@ -987,6 +994,13 @@ pub extern fn host_line(arg0: i32, arg1: i32, arg2: i32, arg3: i32) callconv(.c)
 /// Hosted symbol for Host.oval!
 /// Roc signature: I32, I32, U32, U32 => {}
 pub extern fn host_oval(arg0: i32, arg1: i32, arg2: u32, arg3: u32) callconv(.c) void;
+
+/// Hosted symbol for Host.present_frame!
+/// Roc signature: List(U8) => {}
+/// Owned arguments. Release each exactly once before returning, unless it is
+/// moved into storage or into the result:
+///     arg0.decref(roc_host);
+pub extern fn host_present_frame(arg0: RocListWith(u8, false)) callconv(.c) void;
 
 /// Hosted symbol for Host.rand!
 /// Roc signature: {} => I32

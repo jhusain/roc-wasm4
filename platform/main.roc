@@ -2,7 +2,7 @@ platform ""
 	requires {
 		[Model : model] for main : { init! : () => model, update! : model => model }
 	}
-	exposes [Host, Sprite, W4]
+	exposes [Framebuffer, Host, Sprite, W4]
 	packages {}
 	provides { "init_for_host": init_for_host!, "update_for_host": update_for_host! }
 	hosted {
@@ -21,6 +21,7 @@ platform ""
 		"host_hline": Host.hline!,
 		"host_line": Host.line!,
 		"host_oval": Host.oval!,
+		"host_present_frame": Host.present_frame!,
 		"host_rand": Host.rand!,
 		"host_rand_range_less_than": Host.rand_range_less_than!,
 		"host_rect": Host.rect!,
@@ -55,6 +56,7 @@ wasm4_reserved_memory_end = 0x19a0
 
 wasm4_program_memory_base = 0x19c0
 
+import Framebuffer
 import W4
 import Sprite
 import Host

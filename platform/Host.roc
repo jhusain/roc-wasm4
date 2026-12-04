@@ -21,6 +21,7 @@ Host := [].{
 	hline! : I32, I32, U32 => {}
 	line! : I32, I32, I32, I32 => {}
 	oval! : I32, I32, U32, U32 => {}
+	present_frame! : List(U8) => {}
 	rand! : () => I32
 	rand_range_less_than! : I32, I32 => I32
 	rect! : I32, I32, U32, U32 => {}
